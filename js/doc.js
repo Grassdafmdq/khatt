@@ -2,12 +2,12 @@
 import { compose } from './layout.js';
 import { styleOf, hasFont } from './text.js';
 import { formOf, thumb } from './shapes.js';
-import { ornament, bounds, isFrame, pattern } from './ornaments.js';
+import { ornament, ornKey, bounds, pattern } from './ornaments.js';
 import { inkOf, paperOf, ebru, brush, pathOf, copies, strokePath } from './paint.js';
 
-export const SIZES = [['quadrat', 'Quadrat', 1000, 1000], ['45', 'Beitrag 4:5', 1000, 1250], ['916', 'Story 9:16', 1000, 1778], ['169', 'Bildschirm 16:9', 1600, 900], ['band', 'Banner', 1800, 700], ['a4h', 'A4 hoch', 1000, 1414], ['a4q', 'A4 quer', 1414, 1000]];
-export const TXT = { text: '', style: 'thuluth', form: 'istif', comp: 'auto', lines: 0, kash: .5, dense: .5, seed: 1, weight: 0, orn: 'gold', frame: 'none', fill: 'none', marks: true, custom: null, edits: {}, split: false };
-export const LAYOUT = ['text', 'style', 'form', 'comp', 'lines', 'kash', 'dense', 'seed', 'marks', 'custom', 'split', 'fill'];
+export const SIZES = [['quadrat', 'Quadrat', 1000, 1000], ['45', 'Beitrag 4:5', 1000, 1250], ['916', 'Story 9:16', 1000, 1778], ['169', 'Bildschirm 16:9', 1600, 900], ['band', 'Banner', 1800, 700], ['a4h', 'A4 hoch', 1000, 1414], ['a4q', 'A4 quer', 1414, 1000], ['23', 'Poster 2:3', 1000, 1500], ['karte', 'Visitenkarte', 1500, 900], ['zeichen', 'Lesezeichen', 600, 1800]];
+export const TXT = { text: '', style: 'thuluth', form: 'istif', comp: 'auto', lines: 0, kash: .5, dense: .5, seed: 1, weight: 0, orn: 'gold', frame: 'none', fill: 'none', marks: true, custom: null, edits: {}, split: false, raw: false };
+export const LAYOUT = ['text', 'style', 'form', 'comp', 'lines', 'kash', 'dense', 'seed', 'marks', 'custom', 'split', 'fill', 'raw'];
 export const BLENDS = [['', 'Normal'], ['multiply', 'Abdunkeln'], ['screen', 'Aufhellen'], ['overlay', 'Verstärken']];
 let count = 0; export const uid = () => Date.now().toString(36) + (count++ % 1296).toString(36);
 export const layer = (kind, p) => ({ id: uid(), kind, x: 500, y: 500, s: 1, r: 0, op: 1, ink: 'schwarz', ...p, ...(kind === 'text' ? { t: { ...TXT, ...p.t } } : {}) });
@@ -31,6 +31,19 @@ const about = (u, v, x, y, sx, sy, r) => { const c = Math.cos(r), n = Math.sin(r
 export const mat = L => about(500, 500, L.x, L.y, L.s * (L.kx || 1) * (L.mx ? -1 : 1), L.s * (L.my ? -1 : 1), (L.r || 0) * RAD);
 export const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 export const invert = m => { const D = m[0] * m[3] - m[1] * m[2]; return [m[3] / D, -m[1] / D, -m[2] / D, m[0] / D, (m[2] * m[5] - m[3] * m[4]) / D, (m[1] * m[4] - m[0] * m[5]) / D]; };
+export const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+/** copies of a layer on the sheet: { a: turn, fx, fy: mirrored about cx cy, dx, dy }; the first one is the layer itself */
+export function repeats(L) {
+  const q = L.rep, o = [{ a: 0 }]; if (!q?.k) return o; const n = Math.round(q.n || 2), m = Math.round(q.m || 2);
+  if (q.k === 'kreis') return Array.from({ length: n }, (_, i) => ({ a: 360 * i / n, fx: q.zick && i % 2 }));
+  if (q.k === 'ecken') return [{ a: 0 }, { a: 0, fx: 1 }, { a: 0, fx: 1, fy: 1 }, { a: 0, fy: 1 }]; if (q.k === 'seiten') return [{ a: 0 }, { a: 0, fx: 1 }]; if (q.k === 'oben') return [{ a: 0 }, { a: 0, fy: 1 }];
+  const side = i => (i % 2 ? 1 : -1) * Math.ceil(i / 2); if (q.k === 'reihe') return Array.from({ length: n }, (_, i) => ({ a: 0, dx: side(i) * q.d, dy: side(i) * (q.e || 0) })); if (q.k === 'gitter') return Array.from({ length: n * m }, (_, i) => { const x = side(i % n), y = side(Math.floor(i / n)); return { a: 0, dx: x * q.d + (q.zick && y & 1 ? q.d / 2 : 0), dy: y * (q.e || q.d) }; }); return o;
+}
+const repMat = (L, { a, fx, fy, dx, dy }) => { const { cx = 500, cy = 500 } = L.rep || {}, c = Math.cos(a * RAD), n = Math.sin(a * RAD), x = fx ? -1 : 1, y = fy ? -1 : 1; return [c * x, n * x, -n * y, c * y, cx - c * x * cx + n * y * cy + (dx || 0), cy - n * x * cx - c * y * cy + (dy || 0)]; };
+/** where the layer stands on the sheet, once for every copy */
+export const mats = L => L.rep?.k ? repeats(L).map(q => mul(repMat(L, q), mat(L))) : [mat(L)];
+/** the copies as layers of their own */
+export const unrep = L => repeats(L).map((q, i) => { const { rep, ...l } = structuredClone(L), [x, y] = apply(repMat(L, q), L.x, L.y), odd = !q.fx !== !q.fy; return { ...l, id: i ? uid() : L.id, x, y, mx: q.fx ? !L.mx : L.mx, my: q.fy ? !L.my : L.my, r: (odd ? -(L.r || 0) : L.r || 0) + q.a }; });
 const place = (p, e) => { if (!e) return null; const x = (p.x0 + p.x1) / 2, y = (p.y0 + p.y1) / 2; return about(x, y, x + (e.dx || 0), y + (e.dy || 0), e.s || 1, e.s || 1, (e.r || 0) * RAD); };
 export const pieceBox = ({ p, e }) => { const m = place(p, e) || [1, 0, 0, 1, 0, 0]; return [[p.x0, p.y0], [p.x1, p.y0], [p.x1, p.y1], [p.x0, p.y1]].map(q => apply(m, ...q)); };
 export const imgSize = L => { const m = Math.max(L.iw, L.ih); return [1000 * L.iw / m, 1000 * L.ih / m]; };
@@ -38,7 +51,7 @@ const span = l => l.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y),
 /** extent in the layer's own units */
 export function box(L) {
   if (L.kind === 'img') { const [w, h] = imgSize(L); return [500 - w / 2, 500 - h / 2, 500 + w / 2, 500 + h / 2]; }
-  if (L.kind === 'orn') { const k = L.orn + (isFrame(L.orn) ? L.w + '|' + L.h : ''); if (!ornBox.has(k)) { const p = ornament(L); if (!p.length) return [350, 350, 650, 650]; ornBox.set(k, bounds(p)); } return ornBox.get(k); }
+  if (L.kind === 'orn') { const k = ornKey(L); if (ornBox.size > 600) ornBox.clear(); if (!ornBox.has(k)) { const p = ornament(L); if (!p.length) return [350, 350, 650, 650]; ornBox.set(k, bounds(p)); } return ornBox.get(k); }
   if (L.kind === 'pen') { if (!L.strokes.length) return [400, 400, 600, 600]; let b = boxes.get(L.strokes); if (!b) { b = span(L.strokes.flatMap(s => copies(s.sym).flatMap(([a, m]) => { const M = about(500, 500, 500, 500, m ? -1 : 1, 1, a * RAD); return s.p.flatMap(q => { const [x, y] = apply(M, q[0], q[1]), w = s.w / 2; return [[x - w, y - w], [x + w, y + w]]; }); }))); boxes.set(L.strokes, b); } return b; }
   const sc = scene(L.t); if (!sc.pieces.length) return [350, 420, 650, 580]; let b = boxes.get(L.t); if (b?.sc === sc) return b.b; const pts = edited(L.t).flatMap(pieceBox); let d = decoBox.get(sc); if (!d) decoBox.set(sc, d = sc.deco.length ? bounds(sc.deco) : []); if (d.length) pts.push([d[0], d[1]], [d[2], d[3]]); if (sc.shape && (L.t.frame === 'line' || L.t.frame === 'solid')) { const q = bounds([{ d: sc.shape, w: 48 }]); pts.push([q[0], q[1]], [q[2], q[3]]); } boxes.set(L.t, b = { sc, b: span(pts) }); return b.b;
 }
@@ -73,7 +86,7 @@ function picture(c, L, g, col) {
   if (L.form) c.restore();
 }
 const rubbed = (c, L) => { if (!L.er?.length) return; c.save(); c.globalCompositeOperation = 'destination-out'; c.strokeStyle = c.fillStyle = '#000'; c.lineCap = c.lineJoin = 'round'; for (const s of L.er) { c.lineWidth = s.w; c.beginPath(); s.p.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0], p[1])); if (s.p.length === 1) c.lineTo(s.p[0][0] + .01, s.p[0][1]); c.stroke(); } c.restore(); };
-const body = (c, L, m, g, col) => { c.setTransform(...m); c.transform(...mat(L)); for (const o of ops(L)) drawOp(c, o, g, col); rubbed(c, L); };
+const body = (c, L, m, g, col) => { const M = mats(L), O = ops(L); for (const q of M) { c.setTransform(...m); c.transform(...q); for (const o of O) drawOp(c, o, g, col); } if (L.er?.length) for (const q of M) { c.setTransform(...m); c.transform(...q); rubbed(c, L); } };
 export const plain = L => !L.er?.length && !(L.op < 1) && !L.bl && !Object.values(L.ef || {}).some(v => typeof v === 'number' && v > 0);
 
 function drawLayer(c, L, kids, m) {
@@ -108,9 +121,9 @@ const probe = () => probe.c ||= mk(1, 1).getContext('2d');
 /** topmost layer at a point of the sheet */
 export function hitLayer(d, x, y, tol) {
   const c = probe(); let near = null, area = 1e18; for (let i = d.layers.length - 1; i >= 0; i--) {
-    const L = d.layers[i]; if (L.hide || L.lock) continue; const m = mat(L), q = apply(invert(m), x, y), [a, b, e, f] = box(L), t = tol / L.s; if (q[0] < a - t || q[0] > e + t || q[1] < b - t || q[1] > f + t) continue;
-    if (L.kind === 'img') return L.id; c.setTransform(1, 0, 0, 1, 0, 0); for (const o of ops(L)) { c.setTransform(...(o.m || [1, 0, 0, 1, 0, 0])); const P = pathOf(o.d || o.solid || o.ring); c.lineWidth = (o.w || (o.ring || o.solid ? 48 : 0)) + t; if ((o.f || o.solid) && c.isPointInPath(P, ...q) || c.isPointInStroke(P, ...q)) return L.id; }
-    const A = (e - a) * (f - b) * L.s * L.s; if (!(L.kind === 'orn' && /^[rk]-/.test(L.orn)) && A < area) { area = A; near = L.id; }
+    const L = d.layers[i]; if (L.hide || L.lock) continue; const [a, b, e, f] = box(L), t = tol / L.s, O = L.kind === 'img' ? null : ops(L); for (const m of mats(L)) { const q = apply(invert(m), x, y); if (q[0] < a - t || q[0] > e + t || q[1] < b - t || q[1] > f + t) continue;
+    if (L.kind === 'img') return L.id; c.setTransform(1, 0, 0, 1, 0, 0); for (const o of O) { c.setTransform(...(o.m || [1, 0, 0, 1, 0, 0])); const P = pathOf(o.d || o.solid || o.ring); c.lineWidth = (o.w || (o.ring || o.solid ? 48 : 0)) + t; if ((o.f || o.solid) && c.isPointInPath(P, ...q) || c.isPointInStroke(P, ...q)) return L.id; }
+    const A = (e - a) * (f - b) * L.s * L.s; if (!(L.kind === 'orn' && /^[rkug]-/.test(L.orn)) && A < area) { area = A; near = L.id; } }
   } return near;
 }
 export function hitPiece(L, x, y, tol) {
@@ -132,7 +145,7 @@ export function toSVG(d) {
     return o.m ? `<g ${M(o.m)}>${b}</g>` : b;
   };
   const tint = (el, i) => { const c = mk(el.width, el.height), x = c.getContext('2d'); x.drawImage(el, 0, 0); x.globalCompositeOperation = 'source-in'; x.scale(el.width / 1000, el.height / 1000); x.fillStyle = i[0] === '#' && i.length < 5 ? i : brush(x, inkOf(i)); x.fillRect(0, 0, 1000, 1000); return c.toDataURL('image/png'); };
-  const inner = (L, g, c) => { let b = `<g ${M(mat(L))} stroke-linejoin="round" stroke-linecap="round">${ops(L).map(o => op(o, g, c)).join('')}</g>`; if (L.er?.length) b = `<g ${mask(`<g ${M(mat(L))}>${L.er.map(s => `<path fill="none" stroke="#000" stroke-width="${n(s.w)}" stroke-linecap="round" stroke-linejoin="round" d="M${s.p.map(p => n(p[0]) + ' ' + n(p[1])).join('L')}${s.p.length < 2 ? `L${n(s.p[0][0] + .01)} ${n(s.p[0][1])}` : ''}"/>`).join('')}</g>`, 1)}>${b}</g>`; return b; };
+  const inner = (L, g, c) => { const Q = mats(L); let k = ops(L).map(o => op(o, g, c)).join(''); if (Q.length > 1) { const u = 'r' + id++; defs.push(`<g id="${u}">${k}</g>`); k = `<use href="#${u}"/>`; } let b = Q.map(q => `<g ${M(q)} stroke-linejoin="round" stroke-linecap="round">${k}</g>`).join(''); if (L.er?.length) b = `<g ${mask(Q.map(q => `<g ${M(q)}>${L.er.map(s => `<path fill="none" stroke="#000" stroke-width="${n(s.w)}" stroke-linecap="round" stroke-linejoin="round" d="M${s.p.map(p => n(p[0]) + ' ' + n(p[1])).join('L')}${s.p.length < 2 ? `L${n(s.p[0][0] + .01)} ${n(s.p[0][1])}` : ''}"/>`).join('')}</g>`).join(''), 1)}>${b}</g>`; return b; };
   const one = (L, kids) => {
     const ef = L.ef || {}; let b = inner(L, 0); if (kids.length) b += `<g ${mask(`<g style="filter:brightness(0) invert(1)">${inner(L, 0, '#fff')}</g>`)}>${kids.map(k => one(k, [])).join('')}</g>`;
     const fl = p => { const u = 'f' + id++; defs.push(`<filter id="${u}" filterUnits="userSpaceOnUse" x="-200" y="-200" width="${W + 400}" height="${H + 400}" color-interpolation-filters="sRGB">${p}</filter>`); return `filter="url(#${u})"`; };
@@ -147,6 +160,13 @@ export function toSVG(d) {
   if (d.bg.vig) { defs.push(`<radialGradient id="vg" gradientUnits="userSpaceOnUse" cx="${W / 2}" cy="${H / 2}" r="${n(Math.hypot(W, H) * .55)}"><stop offset="${n(Math.min(W, H) * .35 / (Math.hypot(W, H) * .55))}" stop-opacity="0"/><stop offset="1" stop-opacity="${n(d.bg.vig * .8)}"/></radialGradient>`); b += rc('url(#vg)'); }
   for (const { L, kids } of groups(d)) if (!L.hide) b += one(L, kids.filter(k => !k.hide));
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><defs>${defs.join('')}</defs>${b}</svg>`;
+}
+
+/** the strokes of a layer in writing order, for the film: outline or pen line, matrix on the sheet, extent */
+export function traces(L) {
+  const M = mats(L), glow = (L.ef?.ol || 0) / L.s; if (L.kind === 'pen') return M.flatMap(q => L.strokes.flatMap(s => copies(s.sym).map(([a, m]) => ({ line: s.p, w: s.w * 1.25 + 4 + 2 * glow, m: mul(q, about(500, 500, 500, 500, m ? -1 : 1, 1, a * RAD)) }))));
+  if (L.kind !== 'text') return []; const key = i => String(i).split('.').map(Number), it = edited(L.t).map((o, i) => ({ ...o, i, k: key(o.e?.src ?? o.p.id) })); if (it.every(o => o.k.every(Number.isFinite))) it.sort((a, b) => a.k[0] - b.k[0] || (a.k[1] || 0) - (b.k[1] || 0) || a.i - b.i);
+  const b = (styleOf(L.t.style).bold || 0) + (L.t.weight || 0) * .055; return M.flatMap(q => it.map(({ p, e }) => ({ d: p.d, x0: p.x0, x1: p.x1, y0: p.y0, y1: p.y1, pad: b * p.em / 2 + 3 + glow, m: e ? mul(q, place(p, e)) : q })));
 }
 
 /** sheets saved by the first version held one text and its pen strokes */

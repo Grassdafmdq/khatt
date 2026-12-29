@@ -127,7 +127,7 @@ function free(style, words, o, rnd) {
 
 /** every word one step higher than the one before, tucked under its neighbour */
 function stairs(style, words, o, rnd) {
-  const kash = o.kash ?? .5, sp = -.25, L = words.map((s, id) => ({ id, w: shapeWord(style, pull(s, Math.round(kash * 3 * (.5 + rnd())))) })).filter(t => t.w.cs.length); let x = 0, y = 0; const up = Math.max(o.rise, L.reduce((a, t) => a + t.w.adv, 0) / L.length * .5); for (const t of L) { x -= t.w.adv; t.x = x; t.y = y; x -= sp; y -= up * (.75 + rnd() * .5); }
+  const kash = o.kash ?? .5, sp = -.25, L = words.map((s, id) => ({ id, w: shapeWord(style, pull(s, Math.round(kash * 3 * (.5 + rnd())))) })).filter(t => t.w.cs.length); let x = 0, y = 0; const up = Math.sign(o.rise) * Math.max(Math.abs(o.rise), L.reduce((a, t) => a + t.w.adv, 0) / L.length * .5); for (const t of L) { x -= t.w.adv; t.x = x; t.y = y; x -= sp; y -= up * (.75 + rnd() * .5); }
   return settle(L);
 }
 /** scale and centre freely placed words: 0.9 of the sheet, or the given radius */
@@ -158,7 +158,7 @@ function istif(style, words, o, rnd) {
   }
   if (best.v < 0) return { pieces: free(style, words, { ...o, rise: 0, lines: Math.max(1, Math.round(Math.sqrt(base.length * ay / ax * 1.4))) }, rnd) };
   const S = 432 / Math.max(ax, ay) / best.mx, pieces = best.put.map(e => { const m = best.M[e.k], s = S * best.q; return warp(m.w, (x, y) => [500 + (x - m.mx) * s + (e.X - best.cx) * S, 500 + (y - m.my) * s + (e.Y - best.cy) * S], best.T[e.k].id, s); }); pieces.sort((a, b) => a.id - b.id);
-  const rr = 432 / Math.max(ax, ay) * 1.02, shape = pw > 4 ? poly([[500 - ax * rr, 500 - ay * rr], [500 + ax * rr, 500 - ay * rr], [500 + ax * rr, 500 + ay * rr], [500 - ax * rr, 500 + ay * rr]]) : poly(ell(500, 500, ax * rr, ay * rr)); return { pieces, shape };
+  const rr = 432 / Math.max(ax, ay) * 1.02, shape = pw > 4 ? poly([[500 - ax * rr, 500 - ay * rr], [500 + ax * rr, 500 - ay * rr], [500 + ax * rr, 500 + ay * rr], [500 - ax * rr, 500 + ay * rr]]) : poly(Array.from({ length: 120 }, (_, i) => { const a = i * Math.PI / 60, c = Math.cos(a), n = Math.sin(a), e = 2 / pw; return [500 + ax * rr * Math.sign(c) * Math.abs(c) ** e, 500 + ay * rr * Math.sign(n) * Math.abs(n) ** e]; })); return { pieces, shape };
 }
 
 // ---------- circles ----------
@@ -330,16 +330,16 @@ function marks(sc, d, style, rnd, kind) {
 export const COMPS = [['auto', 'Automatisch'], ['rows', 'Zeilen'], ['mirror', 'Gespiegelt'], ['pack', 'Dicht gestreut'], ['line', 'Umrisslinien']];
 /** state -> scene */
 export function compose(st) {
-  const f = formOf(st.form), rnd = rng(st.seed || 1), words = (st.marks ? st.text.replace(/ـ/g, '') : strip(st.text)).split(/\s+/).filter(w => /[\u0620-\u06d3]/.test(w)).slice(0, 80), empty = { pieces: [], deco: [], shape: '' }; if (!words.length) return empty;
+  const f = formOf(st.form), rnd = rng(st.seed || 1), words = (st.raw ? st.text : st.marks ? st.text.replace(/ـ/g, '') : strip(st.text)).split(/\s+/).filter(w => /[\u0620-\u06d3]/.test(w)).slice(0, 80), empty = { pieces: [], deco: [], shape: '' }; if (!words.length) return empty;
   SPLIT = false; const o = { quick: st.quick, rise: f.rise, it: f.it, lines: st.lines || 0, kash: st.kash, gap: 7, dense: st.dense ?? .5, fill: st.fill }, style = st.style; let sc, shape = f.d; SPLIT = !!st.split;
   if (f.id === 'eigen') { if (!st.custom) return empty; shape = poly(st.custom); }
   const fitn = f.fit, area = !['free', 'ring', 'rosette', 'tughra', 'block', 'istif'].includes(fitn), c = area && st.comp !== 'auto' ? st.comp : fitn;
-  if (f.arc || f.wave || f.bow) { const s = f.arc ? moon(f.arc) : f.bow ? arch(f.bow) : wave(); shape = s.d; if (c === 'strip' || c === 'rows' || c === 'mirror') sc = { pieces: band(style, words, s, o, rnd), deco: [] }; }
+  if (f.arc || f.wave || f.bow || f.band) { const s = f.band ? f.band() : f.arc ? moon(f.arc) : f.bow ? arch(f.bow) : wave(); shape = s.d; if (c === 'strip' || c === 'rows' || c === 'mirror') sc = { pieces: band(style, words, s, o, rnd), deco: [] }; }
   if (!sc) {
     if (c === 'istif') { sc = istif(style, words, o, rnd); sc.deco = []; } else if (c === 'free') sc = { pieces: free(style, words, o, rnd), deco: [] }; else if (c === 'ring') sc = ring(style, words, o, rnd); else if (c === 'rosette') sc = rosette(style, words, o, rnd); else if (c === 'tughra') sc = tughra(style, words, o, rnd);
     else if (c === 'block') sc = style === 'quadrat' ? block(words, o, rnd) : { pieces: rows(style, words, flat(shape), o, rnd), deco: [{ k: 'frame', d: 'M60 60L940 60L940 940L60 940ZM78 78L78 922L922 922L922 78Z' }], shape: 'M44 44L956 44L956 956L44 956Z' };
     else if (c === 'pack') sc = { pieces: pack(style, words, shape, o, rnd), deco: [] }; else if (c === 'line') sc = { pieces: lines(style, words, shape, o, rnd), deco: [] };
-    else { const q = { ...o, mirror: c === 'mirror' }; sc = { pieces: rows(style, words, flat(shape), q, rnd), deco: [], shape: q.sym }; }
+    else { const q = { ...o, mirror: c === 'mirror' }; sc = { pieces: rows(style, words, flat(f.in || shape), q, rnd), deco: [], shape: q.sym }; }
   }
   sc.pieces = loose(sc.pieces); SPLIT = false; sc.shape = sc.shape || (area ? shape : fitn === 'ring' || fitn === 'rosette' ? poly(ell(500, 500, 474, 474)) : ''); if (st.fill && st.fill !== 'none' && c !== 'free' && c !== 'tughra' && !sc.grid) sc.deco.push(...marks(sc, area || sc.shape ? sc.shape : null, style, rnd, st.fill));
   sc.area = area; return sc;
